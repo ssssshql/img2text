@@ -1,0 +1,132 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'        # 标签必须以 v 开头
+    branches:
+      - go        # 只允许 go 分支
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+            os: ubuntu-latest
+            ext: .exe
+            upx: true
+          - goos: windows
+            goarch: arm64
+            os: ubuntu-latest
+            ext: .exe
+            upx: true
+          - goos: linux
+            goarch: amd64
+            os: ubuntu-latest
+            ext: ''
+            upx: true
+          - goos: linux
+            goarch: arm64
+            os: ubuntu-latest
+            ext: ''
+            upx: true
+          - goos: darwin
+            goarch: amd64
+            os: macos-latest
+            ext: ''
+            upx: false
+          - goos: darwin
+            goarch: arm64
+            os: macos-latest
+            ext: ''
+            upx: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+
+      - name: Download dependencies
+        run: go mod tidy
+
+      - name: Generate Windows icon resource
+        if: matrix.goos == 'windows'
+        run: |
+          go install github.com/akavel/rsrc@latest
+          rsrc -ico icon.ico -o rsrc.syso
+
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: 0
+        run: |
+          go build -ldflags="-s -w" -o img2text${{ matrix.ext }} .
+
+      - name: Install UPX
+        if: matrix.upx
+        run: |
+          curl -L -o upx.tar.xz https://github.com/upx/upx/releases/download/v4.2.4/upx-4.2.4-x86_64_linux.tar.xz
+          tar -xf upx.tar.xz
+          cp upx-*/upx /usr/local/bin/
+          upx --version
+
+      - name: Compress with UPX
+        if: matrix.upx
+        run: |
+          upx --best --lzma img2text${{ matrix.ext }} || echo "UPX compression failed, using uncompressed binary"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: img2text-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: img2text${{ matrix.ext }}
+
+  release:
+    name: Create Release
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: false
+
+      - name: Prepare release assets
+        run: |
+          mkdir -p release-assets
+          for dir in artifacts/img2text-*; do
+            platform=$(basename "$dir")
+            if [ -f "$dir/img2text" ]; then
+              cp "$dir/img2text" "release-assets/img2text-${platform}"
+            elif [ -f "$dir/img2text.exe" ]; then
+              cp "$dir/img2text.exe" "release-assets/img2text-${platform}.exe"
+            fi
+          done
+          ls -la release-assets/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true
+          draft: false
+          prerelease: false

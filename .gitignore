@@ -1,0 +1,19 @@
+# Build artifacts
+rsrc.syso
+*.exe
+*.dll
+
+# Output files
+a.txt
+b.txt
+c.txt
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+.DS_Store
+
+rsrc.syso
