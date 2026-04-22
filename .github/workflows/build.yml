@@ -113,12 +113,21 @@ jobs:
       - name: Prepare release assets
         run: |
           mkdir -p release-assets
+          # 遍历所有构件目录
           for dir in artifacts/img2text-*; do
-            platform=$(basename "$dir")
-            if [ -f "$dir/img2text" ]; then
-              cp "$dir/img2text" "release-assets/img2text-${platform}"
-            elif [ -f "$dir/img2text.exe" ]; then
-              cp "$dir/img2text.exe" "release-assets/img2text-${platform}.exe"
+            # 获取构件名称 (例如 img2text-windows-amd64)
+            asset_name=$(basename "$dir")
+            
+            # 处理 Windows 平台
+            if [ -f "$dir/img2text.exe" ]; then
+              cp "$dir/img2text.exe" "release-assets/${asset_name}.exe"
+              # 如果是 windows-amd64，额外复制一份名为 img2text.exe 的默认文件
+              if [[ "$asset_name" == "img2text-windows-amd64" ]]; then
+                cp "$dir/img2text.exe" "release-assets/img2text.exe"
+              fi
+            # 处理其他平台 (Linux/macOS)
+            elif [ -f "$dir/img2text" ]; then
+              cp "$dir/img2text" "release-assets/${asset_name}"
             fi
           done
           ls -la release-assets/
